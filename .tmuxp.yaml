@@ -1,11 +1,19 @@
+# PE HA dashboard: tmuxp load .
 session_name: pe-ha
+start_directory: ./
 windows:
   - window_name: PE Bootstrap
     layout: tiled
     panes:
       - blank:
         focus: true
-      - shell_command: vagrant ssh primary
-        sleep_after: 2
-      - vagrant ssh primary -c 'sudo tail -f /var/log/messages' 
-      - vagrant ssh replica -c 'sudo tail -f /var/log/messages'
+      # Replica provision/upgrade runs from the primary (puppet infra), so its logs land here too;
+      # switches to each new install/cli-output log once; task and orchestrator logs would hijack the pane
+      - >-
+        clear; vagrant ssh primary -c
+        "sudo sh -c 'm=\$(mktemp); s=\$(mktemp); echo Waiting for installer logs...; while :; do
+        f=\$(ls -t /var/log/puppetlabs/installer/*.install.log /var/log/puppetlabs/installer/*_cli-output.log 2>/dev/null | head -1);
+        if [ \"\$f\" -nt \$m ] && ! grep -qxF \"\$f\" \$s; then kill \$p 2>/dev/null; echo \"\$f\" >> \$s; echo \"==> \$f\"; tail -n +1 -F \$f & p=\$!; fi;
+        sleep 5; done'"
+      - clear; vagrant ssh primary -c 'sudo journalctl -t puppet-agent -f'
+      - clear; vagrant ssh replica -c 'sudo journalctl -t puppet-agent -f'
